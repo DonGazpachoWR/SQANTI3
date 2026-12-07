@@ -6,7 +6,7 @@ def qc_argparse():
                                  exit_on_error=True)
     # Required arguments
     apr = ap.add_argument_group("Required arguments")
-    apr.add_argument('--isoforms',  required= True,help='Isoforms (FASTA/FASTQ) or GTF format. It is recommended to provide them in GTF format, but if it is needed to map the sequences to the genome use a FASTA/FASTQ file with the --fasta option.')
+    apr.add_argument('--isoforms',  required= True,help='Isoforms (FASTA/FASTQ) or GTF format. It is recommended to provide them in GTF format, but if it is needed to map the sequences to the genome use a FASTA/FASTQ file with the --fasta option. Sequences already aligned to the reference genome can be given as a BAM/SAM file (.bam or .sam), which is used instead of aligning them.')
     apr.add_argument('--refGTF',  required= True, help='Reference annotation file (GTF format)')
     apr.add_argument('--refFasta',  required=True, help='Reference genome (Fasta format)')
 
@@ -22,6 +22,7 @@ def qc_argparse():
     # Aligner and mapping options
     apa = ap.add_argument_group("Aligner and mapping options")
     apa.add_argument("--aligner_choice", choices=['minimap2', 'deSALT', 'gmap', "uLTRA"], default='minimap2', help="Select your aligner of choice: minimap2, deSALT, gmap, uLTRA (default: %(default)s)")
+    apa.add_argument("--strand_source", choices=['tag', 'flag'], default='tag', help="Only used to warn when an aligned input has no strand tags (default: %(default)s)")
     apa.add_argument('-x','--gmap_index', help='Path and prefix of the reference index created by gmap_build. Mandatory if using GMAP .')
 
     # ORF prediction

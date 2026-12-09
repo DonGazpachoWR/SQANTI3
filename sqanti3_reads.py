@@ -971,6 +971,7 @@ def main():
         jobs=memory_capped_jobs(thread_jobs(args),
                                 [tables_memory_estimate(path, TABLES_MEMORY_PER_BYTE)
                                  for path in df['classification_file']]),
+        cpus=max(1, min(args.cpus, available_cpu_count())),
     )
 
 

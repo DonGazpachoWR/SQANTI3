@@ -9,6 +9,7 @@ Created on Mon Apr 15 16:32:18 2024
 
 import sys
 import io
+import multiprocessing
 import pandas as pd
 import argparse
 import os
@@ -29,6 +30,7 @@ from sklearn.decomposition import PCA
 from scipy.cluster.hierarchy import linkage, leaves_list
 from scipy.spatial.distance import jensenshannon
 from matplotlib.ticker import FixedLocator
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
 # The interactive HTML report is built by src/utilities/sqanti_reads_report.py
 # (Plotly, imported lazily in main()); the old pdf2image/poppler rasterization
@@ -73,6 +75,7 @@ class ReadsPlotArgs:
     report: str = 'pdf'
     config: Optional[dict] = None
     jobs: int = 1
+    cpus: int = 1
 
     def cfg(self):
         """Return the config dict, loading defaults lazily if none was set."""
@@ -91,6 +94,10 @@ TEXT_DTYPE = pd.StringDtype("pyarrow")
 REF_GTF_CHUNK_LINES = 500_000
 # Rows of a classification or junction table read at a time (load_sqanti_file)
 LOAD_CHUNK_ROWS = 1_000_000
+# Junction tables of at least this size are scanned and summarized by chromosome in several
+# processes when the sample has more than one CPU: smaller ones take less time than starting
+# the processes (each imports this module)
+PARALLEL_JUNCTION_BYTES = 256 * 1024 * 1024
 
 # --- Shared plotting constants -------------------------------------------------
 # Colors/orders for the PDF report (render_report_pdf) and the HTML report
@@ -2271,47 +2278,122 @@ def _sqanti_read_dtypes(dtype_Dct):
     return read_dtypes, int_cols
 
 
-def _chromosome_row_runs(file):
-    """Runs of consecutive rows of each chromosome in a SQANTI3 table.
+def _row_runs_of_range(file, range_start, range_end, chrom_col, chrom_is_last):
+    """Runs of consecutive rows of each chromosome among the lines of a SQANTI3 table that
+    start in a byte range (_chromosome_row_runs splits the file in such ranges).
 
     Parameters:
-    - file: tab-separated table with a header line and a 'chrom' column
+    - file: tab-separated table with a header line
+    - range_start, range_end: the byte range; range_start is past the header line
+    - chrom_col: column of the chromosome
+    - chrom_is_last: whether it is the last column
 
     Returns:
-    - Dict of chromosome -> list of (start byte, end byte, first row, number of rows), in
-      file order, with the chromosomes in order of first appearance. Rows are counted
-      as read_csv counts them: empty lines are not rows.
+    - List of (chromosome, start byte, end byte, first row, number of rows), rows counted
+      from the first row of the range, and the number of rows of the range
     """
-    runs = {}
+    runs = []
     with open(file, 'rb') as handle:
-        header = handle.readline()
-        names = header.rstrip(b'\r\n').split(b'\t')
-        chrom_col = names.index(b'chrom')
-        chrom_is_last = chrom_col == len(names) - 1
-        position = len(header)
+        # Start at the first line that begins at or after range_start; the line that crosses
+        # it belongs to the previous range
+        handle.seek(range_start - 1)
+        handle.readline()
+        position = handle.tell()
         row = 0
         previous = None
         run_start = run_row = 0
         # Only a change of chromosome is recorded: the loop does as little as possible per
         # line, as junction tables have tens of millions of them
-        for line in handle:
+        line = handle.readline() if position < range_end else b''
+        while line:
             fields = line.split(b'\t', chrom_col + 1)
             if len(fields) > chrom_col and fields[0].strip():
                 chrom = fields[chrom_col].rstrip(b'\r\n') if chrom_is_last else fields[chrom_col]
                 if chrom != previous:
                     if previous is not None:
-                        runs.setdefault(previous.decode(), []).append(
-                            (run_start, position, run_row, row - run_row))
+                        runs.append((previous.decode(), run_start, position, run_row,
+                                     row - run_row))
                     previous, run_start, run_row = chrom, position, row
                 row += 1
             position += len(line)
+            line = handle.readline() if position < range_end else b''
         if previous is not None:
-            runs.setdefault(previous.decode(), []).append((run_start, position, run_row,
-                                                           row - run_row))
+            runs.append((previous.decode(), run_start, position, run_row, row - run_row))
+    return runs, row
+
+
+def _chromosome_row_runs(file, pool=None, n_ranges=1):
+    """Runs of consecutive rows of each chromosome in a SQANTI3 table.
+
+    Parameters:
+    - file: tab-separated table with a header line and a 'chrom' column
+    - pool: process pool to scan n_ranges byte ranges of the file at the same time
+    - n_ranges: number of byte ranges (1 without a pool)
+
+    Returns:
+    - Dict of chromosome -> list of (start byte, end byte, first row, number of rows), in
+      file order, with the chromosomes in order of first appearance. Rows are counted
+      as read_csv counts them: empty lines are not rows. The runs are the same whatever
+      the number of ranges: two runs of one chromosome that meet at the limit of two
+      ranges are one run.
+    """
+    with open(file, 'rb') as handle:
+        header = handle.readline()
+    names = header.rstrip(b'\r\n').split(b'\t')
+    chrom_col = names.index(b'chrom')
+    chrom_is_last = chrom_col == len(names) - 1
+    size = os.path.getsize(file)
+    n_ranges = n_ranges if pool is not None else 1
+    bounds = [len(header) + (size - len(header)) * i // n_ranges for i in range(n_ranges + 1)]
+    jobs = [(file, bounds[i], bounds[i + 1], chrom_col, chrom_is_last) for i in range(n_ranges)]
+    if pool is None:
+        range_runs = [_row_runs_of_range(*job) for job in jobs]
+    else:
+        range_runs = list(pool.map(_row_runs_of_range, *zip(*jobs)))
+    runs = {}
+    last = None
+    first_row = 0
+    for chrom_runs, n_rows in range_runs:
+        for chrom, start, end, run_row, run_n in chrom_runs:
+            if last is not None and last[0] == chrom and last[2] == start:
+                runs[chrom][-1] = (runs[chrom][-1][0], end, runs[chrom][-1][2],
+                                   runs[chrom][-1][3] + run_n)
+            else:
+                runs.setdefault(chrom, []).append((start, end, first_row + run_row, run_n))
+            last = (chrom, start, end)
+        first_row += n_rows
     return runs
 
 
-def _junction_blocks(jxn_file, col_Lst, dtype_Dct):
+def _read_junction_block(handle, header, chrom_runs, col_Lst, dtype_Dct):
+    """The rows of the runs of one chromosome of a junction table, as load_sqanti_file reads
+    them, with their index in the whole table.
+
+    Parameters:
+    - handle: the table, open in binary mode
+    - header: its header line
+    - chrom_runs: runs of the chromosome (_chromosome_row_runs)
+    - col_Lst, dtype_Dct: columns and types (load_sqanti_file)
+
+    Returns:
+    - DataFrame of the rows, in file order
+    """
+    read_dtypes, int_cols = _sqanti_read_dtypes(dtype_Dct)
+    parts = [header]
+    for start, end, _, _ in chrom_runs:
+        handle.seek(start)
+        parts.append(handle.read(end - start))
+    block = pd.read_csv(io.BytesIO(b''.join(parts)), sep="\t", usecols=col_Lst,
+                        dtype=read_dtypes, low_memory=True)
+    del parts
+    for col in int_cols:
+        block[col] = block[col].astype('Int64')
+    block.index = np.concatenate([np.arange(first, first + n_rows)
+                                  for _, _, first, n_rows in chrom_runs])
+    return block
+
+
+def _junction_blocks(jxn_file, col_Lst, dtype_Dct, runs):
     """Yield the rows of the junction table of a sample one chromosome at a time.
 
     Every junction summary of a sample is computed per splice site (one chromosome),
@@ -2319,65 +2401,136 @@ def _junction_blocks(jxn_file, col_Lst, dtype_Dct):
     rows are read from the file: the table of a sample of millions of reads is never
     in memory as a whole. Each block is the table load_sqanti_file reads restricted to
     one chromosome: its rows keep their order and their index in the whole table, and
-    chromosomes come in order of first appearance. A table without rows is yielded as
-    it is."""
-    runs = _chromosome_row_runs(jxn_file)
+    chromosomes come in order of first appearance (runs, from _chromosome_row_runs). A
+    table without rows is yielded as it is."""
     if not runs:
         yield load_sqanti_file(jxn_file, col_Lst, dtype_Dct)
     else:
-        read_dtypes, int_cols = _sqanti_read_dtypes(dtype_Dct)
         with open(jxn_file, 'rb') as handle:
             header = handle.readline()
             for chrom_runs in runs.values():
-                parts = [header]
-                for start, end, _, _ in chrom_runs:
-                    handle.seek(start)
-                    parts.append(handle.read(end - start))
-                block = pd.read_csv(io.BytesIO(b''.join(parts)), sep="\t", usecols=col_Lst,
-                                    dtype=read_dtypes, low_memory=True)
-                del parts
-                for col in int_cols:
-                    block[col] = block[col].astype('Int64')
-                block.index = np.concatenate([np.arange(first, first + n_rows)
-                                              for _, _, first, n_rows in chrom_runs])
-                yield block
+                yield _read_junction_block(handle, header, chrom_runs, col_Lst, dtype_Dct)
 
 
-def _summarize_junction_table(jxn_blocks, class_DF, ref_DF, cfg, sampleID, exp_factor,
-                              exp_factor_val):
+def _junction_block_summaries(block, class_DF, class_isoforms, sampleID, exp_factor,
+                              exp_factor_val, window):
+    """The summaries of _summarize_junction_table on the rows of one chromosome.
+
+    Returns a dict with n_junctions, counts (per isoform), has_sites (whether a junction
+    has both distances to the reference sites), site_parts (_jxn_site_parts), offsets,
+    site_offsets, fuzz and sr_counts (supported, covered)."""
+    filtered = block.dropna(subset=['diff_to_Ref_start_site', 'diff_to_Ref_end_site'])
+    return {"n_junctions": len(block), "counts": _summarize_junctions(block),
+            "has_sites": len(filtered) > 0,
+            "chrom": str(block['chrom'].iloc[0]) if len(filtered) > 0 else None,
+            "site_parts": _jxn_site_parts(block, class_DF, class_isoforms),
+            "offsets": _summarize_jxn_offsets(block, sampleID, exp_factor, exp_factor_val,
+                                              window=window),
+            "site_offsets": _summarize_site_offsets(block, sampleID, exp_factor,
+                                                    exp_factor_val, window=window),
+            "fuzz": _summarize_fuzz_by_depth(block, sampleID, exp_factor, exp_factor_val,
+                                             window=window),
+            "sr_counts": _jxn_sr_counts(block)}
+
+
+def _chromosome_junction_summaries(jxn_file, chrom_runs, col_Lst, dtype_Dct, class_genes,
+                                   sampleID, exp_factor, exp_factor_val, window):
+    """_junction_block_summaries of one chromosome in a worker process, which reads its rows
+    from the file and gets only the isoform and associated_gene columns of the reads of
+    that chromosome in the classification.
+
+    Returns the summaries, or None when a junction with distances to the reference sites
+    belongs to a read that is not among those rows: its gene would then be looked up in
+    the whole classification, so the parent process computes that chromosome."""
+    with open(jxn_file, 'rb') as handle:
+        header = handle.readline()
+        block = _read_junction_block(handle, header, chrom_runs, col_Lst, dtype_Dct)
+    class_isoforms = pd.Index(class_genes['isoform'])
+    filtered = block.dropna(subset=['diff_to_Ref_start_site', 'diff_to_Ref_end_site'])
+    summaries = None
+    if not (class_isoforms.get_indexer(filtered['isoform']) < 0).any():
+        summaries = _junction_block_summaries(block, class_genes, class_isoforms, sampleID,
+                                              exp_factor, exp_factor_val, window)
+    return summaries
+
+
+def _parallel_block_summaries(jxn_file, runs, col_Lst, dtype_Dct, class_DF, class_isoforms,
+                              sampleID, exp_factor, exp_factor_val, window, pool):
+    """Yield _junction_block_summaries of each chromosome, computed in the worker processes
+    of pool, in the order of runs. The largest chromosomes are started first. Each worker
+    gets the isoform and associated_gene columns of the reads of its chromosome only;
+    a chromosome whose worker cannot use them (_chromosome_junction_summaries) is
+    computed here with the whole classification."""
+    rows_by_chrom = class_DF.groupby('chrom', sort=False, observed=True).indices
+    genes = class_DF[['isoform', 'associated_gene']]
+    no_rows = np.array([], dtype=np.int64)
+    by_size = sorted(runs, key=lambda c: -sum(end - start for start, end, _, _ in runs[c]))
+    futures = {chrom: pool.submit(_chromosome_junction_summaries, jxn_file, runs[chrom],
+                                  col_Lst, dtype_Dct,
+                                  genes.iloc[rows_by_chrom.get(chrom, no_rows)],
+                                  sampleID, exp_factor, exp_factor_val, window)
+               for chrom in by_size}
+    with open(jxn_file, 'rb') as handle:
+        header = handle.readline()
+        for chrom, chrom_runs in runs.items():
+            summaries = futures.pop(chrom).result()
+            if summaries is None:
+                block = _read_junction_block(handle, header, chrom_runs, col_Lst, dtype_Dct)
+                summaries = _junction_block_summaries(block, class_DF, class_isoforms,
+                                                      sampleID, exp_factor, exp_factor_val,
+                                                      window)
+            yield summaries
+
+
+def _summarize_junction_table(jxn_file, col_Lst, dtype_Dct, class_DF, ref_DF, cfg, sampleID,
+                              exp_factor, exp_factor_val, workers=1):
     """Every per-sample summary of the junction table, one chromosome at a time.
 
     Each summary is computed on each chromosome and combined as computing it on the
     whole table does: per-isoform counts are sorted by isoform, the site tables of
     calc_jxn_cv and _summarize_site_offsets are joined in the order of their sort
-    keys, and the counts of the offset and depth histograms are added up.
+    keys, and the counts of the offset and depth histograms are added up. With
+    workers > 1 and a table of at least PARALLEL_JUNCTION_BYTES, the file is scanned
+    and the chromosomes are summarized in that many processes; they are combined in
+    the same order, so the summaries are the same.
 
     Returns a dict with count_jxns_DF, cv_DF, jxn_offset_DF, site_offset_DF,
     fuzz_depth_DF, jxn_sr_counts and n_junctions."""
     window = cfg.get('jxn_offset_window', 15)
     counts, site_parts, offsets, site_offsets, fuzz = [], {}, [], [], []
     n_junctions, n_supported, n_covered = 0, 0, 0
-    first_block = None
+    first_empty_sites = None
     # The genes of the junctions of every chromosome are looked up in one index of the reads
     class_isoforms = pd.Index(class_DF['isoform'])
-    for block in jxn_blocks:
-        n_junctions += len(block)
-        counts.append(_summarize_junctions(block))
-        filtered = block.dropna(subset=['diff_to_Ref_start_site', 'diff_to_Ref_end_site'])
-        if len(filtered) > 0:
-            site_parts[str(block['chrom'].iloc[0])] = _jxn_site_parts(block, class_DF,
-                                                                      class_isoforms)
-        elif first_block is None:
-            first_block = block
-        offsets.append(_summarize_jxn_offsets(block, sampleID, exp_factor, exp_factor_val,
-                                              window=window))
-        site_offsets.append(_summarize_site_offsets(block, sampleID, exp_factor,
-                                                    exp_factor_val, window=window))
-        fuzz.append(_summarize_fuzz_by_depth(block, sampleID, exp_factor, exp_factor_val,
-                                             window=window))
-        block_supported, block_covered = _jxn_sr_counts(block)
-        n_supported += block_supported
-        n_covered += block_covered
+    parallel = workers > 1 and os.path.getsize(jxn_file) >= PARALLEL_JUNCTION_BYTES
+    # Spawned, not forked: a fork after pyarrow has started its threads can deadlock
+    with (ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn'))
+          if parallel else nullcontext()) as pool:
+        runs = _chromosome_row_runs(jxn_file, pool, workers)
+        if parallel and len(runs) > 1 and class_isoforms.is_unique:
+            block_summaries = _parallel_block_summaries(jxn_file, runs, col_Lst, dtype_Dct,
+                                                        class_DF, class_isoforms, sampleID,
+                                                        exp_factor, exp_factor_val, window,
+                                                        pool)
+        else:
+            block_summaries = (_junction_block_summaries(block, class_DF, class_isoforms,
+                                                         sampleID, exp_factor, exp_factor_val,
+                                                         window)
+                               for block in _junction_blocks(jxn_file, col_Lst, dtype_Dct,
+                                                             runs))
+        for summary in block_summaries:
+            n_junctions += summary["n_junctions"]
+            counts.append(summary["counts"])
+            if summary["has_sites"]:
+                site_parts[summary["chrom"]] = summary["site_parts"]
+            elif first_empty_sites is None:
+                first_empty_sites = summary["site_parts"]
+            offsets.append(summary["offsets"])
+            site_offsets.append(summary["site_offsets"])
+            fuzz.append(summary["fuzz"])
+            block_supported, block_covered = summary["sr_counts"]
+            n_supported += block_supported
+            n_covered += block_covered
 
     # Per-isoform counts: a read has all its junctions on one chromosome
     count_jxns_DF = counts[0]
@@ -2392,7 +2545,7 @@ def _summarize_junction_table(jxn_blocks, class_DF, ref_DF, cfg, sampleID, exp_f
         site_parts = [pd.concat([site_parts[c][i] for c in chrom_order], ignore_index=True)
                       if len(chrom_order) > 1 else site_parts[chrom_order[0]][i] for i in (0, 1)]
     else:
-        site_parts = _jxn_site_parts(first_block, class_DF, class_isoforms)
+        site_parts = first_empty_sites
     cv_DF = _flag_jxn_cv(site_parts, ref_DF, dropFlag=True)
     cv_DF['sampleID'] = sampleID
     cv_DF[exp_factor] = exp_factor_val
@@ -2588,7 +2741,8 @@ def _site_dispersion(jxnDF, coord_col, diff_col):
     order = np.argsort(site_id, kind='stable')
     values = sites['abs_diff'].to_numpy(dtype='int64')[order].astype(float)
     sizes = dispDF['count'].to_numpy()
-    starts = np.concatenate(([0], np.cumsum(sizes)[:-1]))
+    # Empty, not [0], when no junction has a site (reduceat would fail)
+    starts = np.cumsum(sizes) - sizes
     means = np.add.reduceat(values, starts) / sizes
     varying = np.flatnonzero((np.minimum.reduceat(values, starts)
                               < np.maximum.reduceat(values, starts))
@@ -3339,6 +3493,9 @@ def proc_samples(args, design_file, ref):
     
     # Per-sample processing is independent (each writes only its own dict keys),
     # so it runs in parallel when --jobs>1 (thread pool; file loading dominates).
+    # The CPUs are shared among the samples processed at the same time.
+    chrom_workers = max(1, getattr(args, 'cpus', 1)
+                        // max(1, min(getattr(args, 'jobs', 1), len(design_DF))))
     def _one(row):
         # gtf = row['gtf_file']
         sampleID = row['sampleID']
@@ -3363,9 +3520,9 @@ def proc_samples(args, design_file, ref):
         ##has several rows per read, and the whole table and the long tables built from it
         ##for a sample of millions of reads took most of the memory of this stage
         reads_logger.info("Loading junction file: "+ sampleID)
-        jxn_summaries = _summarize_junction_table(_junction_blocks(jxn_file, jxn_cols, jxn_dtypes),
-                                                  class_DF, ref_DF, args.cfg(), sampleID,
-                                                  exp_factor, exp_factor_val)
+        jxn_summaries = _summarize_junction_table(jxn_file, jxn_cols, jxn_dtypes, class_DF,
+                                                  ref_DF, args.cfg(), sampleID, exp_factor,
+                                                  exp_factor_val, workers=chrom_workers)
     
         ##Get number of novel, known canonical and non-canonical junctions
         count_jxns_DF = jxn_summaries["count_jxns_DF"]
@@ -4671,7 +4828,8 @@ def run_reads_plots(
     pca_tables: bool = False,
     report: str = 'pdf',
     config: Optional[dict] = None,
-    jobs: int = 1
+    jobs: int = 1,
+    cpus: int = 1
 ):
     """
     Run the reads plotting pipeline.
@@ -4706,6 +4864,11 @@ def run_reads_plots(
         Export table for making PCA plots.
     report : str, default='pdf'
         Report format: 'pdf', 'html', or 'both'.
+    jobs : int, default=1
+        Samples processed at the same time.
+    cpus : int, default=1
+        CPUs of the step, shared among the samples processed at the same time: each
+        summarizes the chromosomes of its junction table with its share.
     """
     # Create args object (threaded explicitly through the pipeline)
     args = ReadsPlotArgs(
@@ -4723,7 +4886,8 @@ def run_reads_plots(
         PCATABLES=pca_tables,
         report=report,
         config=config,
-        jobs=jobs
+        jobs=jobs,
+        cpus=cpus
     )
 
     reads_logger.info("Starting SQANTI-reads tables and plots generation...")

@@ -41,23 +41,32 @@ def pstdev(data):
 
 def find_polyA_motif(genome_seq, polyA_motif_list):
     """    
-    Searches for the first occurrence of any polyA motif from a ranked list within a given genomic sequence.
+    Searches for the polyA motif closest to the 3' end of a given genomic sequence.
+
+    The polyA signal usually sits 10-35 nt upstream of the cleavage site, so the
+    hit closest to the end is the one that can explain it. Reporting the first
+    motif of the list wherever it occurs can point to a hexamer far upstream
+    while a well-placed one exists, which makes polyA_dist useless for
+    positional rules. Ties (motifs ending at the same base) keep the list rank.
 
     Args:
         genome_seq (str): The genomic sequence to search for polyA motifs. The sequence must already be oriented.
-        polyA_motif_list (list of str): A ranked list of motifs to search for. The function will report the first motif found.
+        polyA_motif_list (list of str): A ranked list of motifs to search for. The rank only breaks ties.
 
     Returns:
         tuple: A tuple containing:
-            - polyA_motif (str): The first polyA motif found in the sequence. If no motif is found, returns 'NA'.
+            - polyA_motif (str): The polyA motif closest to the end of the sequence. If no motif is found, returns 'NA'.
             - polyA_dist (int or str): The distance (in bases) upstream from the end of the sequence where the motif is found. If no motif is found, returns 'NA'.
             - found (str): 'TRUE' if a motif is found, otherwise 'FALSE'.
     """
+    best = ('NA', 'NA', 'FALSE')
     for motif in polyA_motif_list:
-        i = genome_seq.find(motif)
+        i = genome_seq.rfind(motif)
         if i >= 0:
-            return motif, -(len(genome_seq)-i-len(motif)+1), 'TRUE'
-    return 'NA', 'NA', 'FALSE'
+            dist = -(len(genome_seq)-i-len(motif)+1)
+            if best[1] == 'NA' or dist > best[1]:
+                best = (motif, dist, 'TRUE')
+    return best
 
 
 def get_files_from_dir(directory, extension):

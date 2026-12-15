@@ -92,6 +92,20 @@ def test_find_polyA_motif_multiple_motifs():
     result = find_polyA_motif(genome_seq, polyA_motif_list)
     assert result == ("ATTAAA", -5, "TRUE")
 
+def test_find_polyA_motif_closest_over_rank():
+    # AATAAA ranks first but sits far upstream; ATTAAA is closer to the end
+    genome_seq = "AATAAA" + "C" * 14 + "ATTAAA" + "C" * 24
+    polyA_motif_list = ["AATAAA", "ATTAAA"]
+    result = find_polyA_motif(genome_seq, polyA_motif_list)
+    assert result == ("ATTAAA", -25, "TRUE")
+
+def test_find_polyA_motif_closest_occurrence():
+    # Two copies of the same motif: the one nearest the end is reported
+    genome_seq = "AATAAA" + "C" * 14 + "AATAAA" + "C" * 24
+    polyA_motif_list = ["AATAAA", "ATTAAA"]
+    result = find_polyA_motif(genome_seq, polyA_motif_list)
+    assert result == ("AATAAA", -25, "TRUE")
+
 def test_find_polyA_motif_at_start():
     genome_seq = "AATAAACGT"
     polyA_motif_list = ["AATAAA", "ATTAAA"]

@@ -39,15 +39,20 @@ def pstdev(data):
     var = sum(pow(x - mean, 2) for x in data) / n  # variance
     return math.sqrt(var)  # standard deviation
 
+# polyA_dist of a typical polyA signal: the hexamer ends ~21 nt upstream of the
+# cleavage site (Tian et al. 2005, NAR; Gruber et al. 2016, Genome Res)
+POLYA_SIGNAL_TYPICAL_DIST = -22
+
 def find_polyA_motif(genome_seq, polyA_motif_list):
     """    
-    Searches for the polyA motif closest to the 3' end of a given genomic sequence.
+    Searches for the polyA motif best placed to act as the polyA signal of a 3' end.
 
-    The polyA signal usually sits 10-35 nt upstream of the cleavage site, so the
-    hit closest to the end is the one that can explain it. Reporting the first
-    motif of the list wherever it occurs can point to a hexamer far upstream
-    while a well-placed one exists, which makes polyA_dist useless for
-    positional rules. Ties (motifs ending at the same base) keep the list rank.
+    The polyA signal usually ends 10-35 nt upstream of the cleavage site, so
+    among all occurrences of the listed motifs the function reports the one
+    closest to that typical position. Reporting the first motif of the list
+    wherever it occurs can point to a hexamer far upstream, or right at the
+    end, while a well-placed one exists, which makes polyA_dist useless for
+    positional rules. Ties keep the list rank.
 
     Args:
         genome_seq (str): The genomic sequence to search for polyA motifs. The sequence must already be oriented.
@@ -55,17 +60,19 @@ def find_polyA_motif(genome_seq, polyA_motif_list):
 
     Returns:
         tuple: A tuple containing:
-            - polyA_motif (str): The polyA motif closest to the end of the sequence. If no motif is found, returns 'NA'.
+            - polyA_motif (str): The best-placed polyA motif. If no motif is found, returns 'NA'.
             - polyA_dist (int or str): The distance (in bases) upstream from the end of the sequence where the motif is found. If no motif is found, returns 'NA'.
             - found (str): 'TRUE' if a motif is found, otherwise 'FALSE'.
     """
     best = ('NA', 'NA', 'FALSE')
     for motif in polyA_motif_list:
-        i = genome_seq.rfind(motif)
-        if i >= 0:
+        i = genome_seq.find(motif)
+        while i >= 0:
             dist = -(len(genome_seq)-i-len(motif)+1)
-            if best[1] == 'NA' or dist > best[1]:
+            offset = abs(dist - POLYA_SIGNAL_TYPICAL_DIST)
+            if best[1] == 'NA' or offset < abs(best[1] - POLYA_SIGNAL_TYPICAL_DIST):
                 best = (motif, dist, 'TRUE')
+            i = genome_seq.find(motif, i + 1)
     return best
 
 

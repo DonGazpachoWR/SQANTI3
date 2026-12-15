@@ -151,7 +151,7 @@ The output `_classification.txt` has the following fields:
 49. `within_CAGE_peak`: TRUE if the transcript start site is within a CAGE Peak. 
 50. `dist_to_polyA_site`: distance to the closest polyA site, based on polyA site data (e.g. Quant-seq).
 51. `within_polyA_site`: TRUE if the transcript start site is within a polyA site, retrieved from polyA site data (e.g. Quant-seq).
-52. `polyA_motif`: if `--polyA_motif_list` is given, shows the polyA motif closest to the end among those found within 50 bp upstream of it (the list rank only breaks ties).
+52. `polyA_motif`: if `--polyA_motif_list` is given, shows the polyA motif found within 50 bp upstream of the end that is best placed to be its polyA signal, i.e. closest to the typical position (hexamer ending ~21 nt upstream, `polyA_dist` = -22); the list rank only breaks ties.
 53. `polyA_dist`: if `--polyA_motif_list` is given, shows the location of the  last base of the hexamer. Position 0 is the putative poly(A) site. This distance is hence always negative because it is upstream. 
 54. `polyA_motif_found`: TRUE if a polyA motif given via `--polyA_motif_list` is detected in the 3'end of the transcript.  
 55. `ratio_TSS`: Using Short-Read data, we measure the mean coverage of the 100bp upstream and downstream a reported TSS. Then we calculate the ratio *coverage inside isoform + 0.01/ coverage outside isoform + 0.01*. If several SR samples are provided, `ratio_TSS` will represent the maximum value of the ratios across the samples. This means that if an isoform has a `ratio_TSS` greater than 1 it is more likely that its TSS is true. Meanwhile, if the `ratio_TSS` is close or lower than 1, the SR coverage is similar inside and outside the isoform, something that we wouldn't expect if the TSS was true.

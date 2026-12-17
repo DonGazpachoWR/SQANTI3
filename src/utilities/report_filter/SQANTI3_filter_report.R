@@ -632,11 +632,20 @@ if(opt$filter_type == "ml"){
     dplyr::select(value) %>% tibble::deframe() %>% 
     as.numeric()
   
+  # With --intrapriming_image the filter reads the A content of the image
+  image_value <- dplyr::filter(params, parameter == "IntraprimingImage") %>%
+    dplyr::select(value) %>% tibble::deframe()
+  a_column <- if (length(image_value) == 1 && image_value == "True") {
+    "perc_A_downstream_image"
+  } else {
+    "perc_A_downstream_TTS"
+  }
+
   # plot
   a_percent <- ggplot(classif) +
     ggtitle("A % by category", 
             subtitle = "Red line indicates threshold employed in ML filter") +
-    geom_boxplot(aes(x = structural_category, y = perc_A_downstream_TTS),
+    geom_boxplot(aes(x = structural_category, y = .data[[a_column]]),
                  width = 0.5, fill = "navajowhite1") +
     geom_hline(aes(yintercept = a_value), 
                color = "firebrick3", linewidth = 1, linetype = "dashed") +

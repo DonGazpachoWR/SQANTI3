@@ -5,8 +5,9 @@ main_path=os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 sys.path.insert(0, main_path)
 from src.classification_utils import (
     calc_overlap, calc_splicesite_agreement, calc_exon_overlap, categorize_incomplete_matches, categorize_full_matches,
-    get_diff_tss_tts, get_gene_diff_tss_tts
+    get_diff_tss_tts, get_gene_diff_tss_tts, in_polyA_rescue_domain
 )
+from bx.intervals import IntervalTree
 from src.qc_classes import myQueryTranscripts
 def test_calc_overlap():
     assert calc_overlap(1, 5, 3, 7) == 3
@@ -358,3 +359,42 @@ def test_zero_values():
     assert categorize_full_matches(0, 0) == 'reference_match'
     assert categorize_full_matches(0, 51) == 'alternative_3end'
     assert categorize_full_matches(51, 0) == 'alternative_5end'
+
+
+## in_polyA_rescue_domain ##
+
+Reference = namedtuple('Reference', ['strand', 'txStart', 'txEnd', 'cdsStart', 'cdsEnd', 'exons'])
+
+def rescue_trees():
+    """A coding transcript on each strand: CDS, intron and 3' UTR exon."""
+    plus = Reference('+', 1000, 5000, 1200, 2700, [Exon(1000, 1500), Exon(2500, 5000)])
+    minus = Reference('-', 11000, 15000, 13300, 14800, [Exon(11000, 13500), Exon(14500, 15000)])
+    multi = {'chr1': IntervalTree()}
+    for ref in (plus, minus):
+        multi['chr1'].insert(ref.txStart, ref.txEnd, ref)
+    return ({}, multi)
+
+@pytest.mark.parametrize("last_base, shift, expected", [
+    (3500, 0, "TRUE"),     # 3' UTR, far from the annotated end
+    (2600, 0, "FALSE"),    # coding sequence, far from the end
+    (2000, 0, "FALSE"),    # intron, far from the end
+    (5200, 0, "TRUE"),     # past the annotated end, within the gap
+    (5400, 0, "FALSE"),    # past the annotated end, beyond the gap
+    (5400, -150, "TRUE"),  # its image is within the gap
+])
+def test_rescue_domain_plus(last_base, shift, expected):
+    assert in_polyA_rescue_domain('chr1', '+', last_base + 1, shift, rescue_trees()) == expected
+
+@pytest.mark.parametrize("last_base, expected", [
+    (12500, "TRUE"),   # 3' UTR, far from the annotated end
+    (13400, "FALSE"),  # coding sequence, far from the end
+    (14000, "FALSE"),  # intron
+    (10800, "TRUE"),   # past the annotated end, within the gap
+    (10600, "FALSE"),  # beyond the gap
+])
+def test_rescue_domain_minus(last_base, expected):
+    assert in_polyA_rescue_domain('chr1', '-', last_base, 0, rescue_trees()) == expected
+
+def test_rescue_domain_other_strand_or_chromosome():
+    assert in_polyA_rescue_domain('chr1', '-', 3500, 0, rescue_trees()) == "FALSE"
+    assert in_polyA_rescue_domain('chr2', '+', 3501, 0, rescue_trees()) == "FALSE"

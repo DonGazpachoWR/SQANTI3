@@ -240,6 +240,10 @@ class myQueryTranscripts:
     
     perc_A_downstream_TTS: Optional[float] = None
     seq_A_downstream_TTS: Optional[str] = None
+    perc_A_downstream_image: Optional[float] = None
+    image_shift_TTS: Optional[int] = None
+    polyA_signal_border: Optional[str] = None
+    polyA_rescue_domain: Optional[str] = None
 
     dist_to_CAGE_peak: Optional[float] = None
     within_CAGE_peak: Optional[bool] = None

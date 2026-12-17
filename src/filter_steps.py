@@ -52,10 +52,10 @@ def run_rules(args):
     return(seqs_to_keep, inclusion_list)
 
 
-def prepare_ml_cmd(sq_class,prefix,outdir,percent_training,threshold,intrapriming,force_fsm_in,filter_mono_exonic,intermediate_files,max_class_size,TP=None,TN=None,remove_columns=None):
+def prepare_ml_cmd(sq_class,prefix,outdir,percent_training,threshold,intrapriming,force_fsm_in,filter_mono_exonic,intermediate_files,max_class_size,TP=None,TN=None,remove_columns=None,intrapriming_image=False):
     cmd = f"{RSCRIPTPATH} {RSCRIPT_ML} -c {sq_class} -o {prefix} -d {outdir} -t {percent_training} \
         -j {threshold} -i {intrapriming} -f {force_fsm_in} -e {filter_mono_exonic} -m {intermediate_files} \
-        -z {max_class_size}"
+        -z {max_class_size} -a {intrapriming_image}"
 
     if TP is not None:
         cmd += f" --TP {TP}"
@@ -69,7 +69,7 @@ def prepare_ml_cmd(sq_class,prefix,outdir,percent_training,threshold,intraprimin
 def run_ML(args):
     cmd = prepare_ml_cmd(args.sqanti_class,args.output,args.dir,args.percent_training,args.threshold,args.intrapriming,
                         args.force_fsm_in,args.filter_mono_exonic,args.intermediate_files,args.max_class_size,args.TP,
-                        args.TN,args.remove_columns)
+                        args.TN,args.remove_columns,args.intrapriming_image)
     
     logFile = os.path.join(args.dir, 'logs', 'filter_ml.log')
     run_command(cmd,filter_logger,logFile,"Machine learning filtering", silent=False)

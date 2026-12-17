@@ -147,14 +147,18 @@ The output `_classification.txt` has the following fields:
 45. `predicted_NMD`: TRUE if there's a predicted ORF and CDS ends at least 50bp before the last junction; FALSE if otherwise. NA if non-coding.
 46. `perc_A_downstream_TTS`: percent of genomic "A"s in the downstream 20 bp window. If this number is high (say > 0.8), the 3' end site of this isoform is probably not reliable.
 47. `seq_A_downstream_TTS`: sequence of the downstream 20 bp window.
-48. `dist_to_CAGE_peak`: distance to closest TSS based on CAGE Peak data. Negative means the middle of the cage peak is upstream of the isoform TSS and positive means downstream of the isoform TSS. Strand-specific. SQANTI3 only searches for nearby CAGE Peaks within 10000 bp of the PacBio transcript start site. Will be `NA` if none are found within 10000 bp.
-49. `within_CAGE_peak`: TRUE if the transcript start site is within a CAGE Peak. 
-50. `dist_to_polyA_site`: distance to the closest polyA site, based on polyA site data (e.g. Quant-seq).
-51. `within_polyA_site`: TRUE if the transcript start site is within a polyA site, retrieved from polyA site data (e.g. Quant-seq).
-52. `polyA_motif`: if `--polyA_motif_list` is given, shows the top ranking polyA motif found within 50 bp upstream of end.
-53. `polyA_dist`: if `--polyA_motif_list` is given, shows the location of the  last base of the hexamer. Position 0 is the putative poly(A) site. This distance is hence always negative because it is upstream. 
-54. `polyA_motif_found`: TRUE if a polyA motif given via `--polyA_motif_list` is detected in the 3'end of the transcript.  
-55. `ratio_TSS`: Using Short-Read data, we measure the mean coverage of the 100bp upstream and downstream a reported TSS. Then we calculate the ratio *coverage inside isoform + 0.01/ coverage outside isoform + 0.01*. If several SR samples are provided, `ratio_TSS` will represent the maximum value of the ratios across the samples. This means that if an isoform has a `ratio_TSS` greater than 1 it is more likely that its TSS is true. Meanwhile, if the `ratio_TSS` is close or lower than 1, the SR coverage is similar inside and outside the isoform, something that we wouldn't expect if the TSS was true.
+48. `perc_A_downstream_image`: percent of genomic "A"s in the same window, read from the *image* of the end instead of from the TTS. The image is the 5' border of the adenine stretch whose 3' border lies at or up to 10 bp before the TTS. Each platform leaves the end at a different place of that stretch (Iso-Seq trims the poly(A) tail down to the 5' border, while aligners extend untrimmed ONT reads over the genomic adenines up to the 3' border), so this value does not depend on the platform. It equals `perc_A_downstream_TTS` when the end has no image.
+49. `image_shift_TTS`: distance in bp from the TTS to its image along the transcript. Negative means the image is upstream of the TTS; 0 means the end has no image.
+50. `polyA_signal_border`: TRUE if a strong polyadenylation signal (AATAAA or ATTAAA) lies within the 45 bp that end at the 3' border of the adenine stretch, where the signal of a genuine end is found whatever the platform.
+51. `polyA_rescue_domain`: TRUE if the image lies in the 3' UTR of a coding reference transcript of the same strand, or within 300 bp of the 3' end of any reference transcript of the same strand. Only there does `polyA_signal_border` rescue an end from the intra-priming filter (`--intrapriming_image` in SQANTI3 filter).
+52. `dist_to_CAGE_peak`: distance to closest TSS based on CAGE Peak data. Negative means the middle of the cage peak is upstream of the isoform TSS and positive means downstream of the isoform TSS. Strand-specific. SQANTI3 only searches for nearby CAGE Peaks within 10000 bp of the PacBio transcript start site. Will be `NA` if none are found within 10000 bp.
+53. `within_CAGE_peak`: TRUE if the transcript start site is within a CAGE Peak. 
+54. `dist_to_polyA_site`: distance to the closest polyA site, based on polyA site data (e.g. Quant-seq).
+55. `within_polyA_site`: TRUE if the transcript start site is within a polyA site, retrieved from polyA site data (e.g. Quant-seq).
+56. `polyA_motif`: if `--polyA_motif_list` is given, shows the top ranking polyA motif found within 50 bp upstream of end.
+57. `polyA_dist`: if `--polyA_motif_list` is given, shows the location of the  last base of the hexamer. Position 0 is the putative poly(A) site. This distance is hence always negative because it is upstream. 
+58. `polyA_motif_found`: TRUE if a polyA motif given via `--polyA_motif_list` is detected in the 3'end of the transcript.  
+59. `ratio_TSS`: Using Short-Read data, we measure the mean coverage of the 100bp upstream and downstream a reported TSS. Then we calculate the ratio *coverage inside isoform + 0.01/ coverage outside isoform + 0.01*. If several SR samples are provided, `ratio_TSS` will represent the maximum value of the ratios across the samples. This means that if an isoform has a `ratio_TSS` greater than 1 it is more likely that its TSS is true. Meanwhile, if the `ratio_TSS` is close or lower than 1, the SR coverage is similar inside and outside the isoform, something that we wouldn't expect if the TSS was true.
 
 
 <a name="junctioncols"></a>

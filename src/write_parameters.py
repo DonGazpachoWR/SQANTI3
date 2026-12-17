@@ -68,6 +68,7 @@ def write_filter_parameters(args):
       f.write("SkipReport\t" + str(args.skip_report) + "\n")
       f.write("CPUs\t" + str(args.cpus) + "\n")
       f.write("LogLevel\t" + str(args.log_level) + "\n")
+      f.write("IntraprimingImage\t" + str(args.intrapriming_image) + "\n")
       if args.subcommand == 'rules':
           f.write("JSON\t" + str(args.json_filter) + "\n")
       if args.subcommand == 'ml':

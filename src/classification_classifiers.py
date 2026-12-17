@@ -11,8 +11,10 @@ from src.module_logging import qc_logger
 from src.qc_classes import myQueryTranscripts
 from src.classification_utils import (
     calc_exon_overlap, calc_splicesite_agreement, categorize_full_matches, get_diff_tss_tts,
-    calc_overlap, categorize_incomplete_matches, get_gene_diff_tss_tts
+    calc_overlap, categorize_incomplete_matches, get_gene_diff_tss_tts,
+    in_polyA_rescue_domain
 )
+from src.utils import find_polyA_image
 
 # Best hit of each reference gene; defined once, building the class for
 # every query was a noticeable share of the classification time
@@ -42,13 +44,25 @@ def transcriptsKnownSpliceSites(isoform_hits_name, refs_1exon_by_chr, refs_exons
         seq_downTTS = str(genome_dict[trec.chrom].seq[pos_TTS-nPolyA:pos_TTS].reverse_complement()).upper()
 
     percA = float(seq_downTTS.count('A'))/nPolyA*100
+    # The same A content read from the image of the end, which does not
+    # depend on where each platform leaves the end inside the stretch
+    image_shift, percA_image, signal_border = find_polyA_image(
+        genome_dict[trec.chrom].seq, trec.strand, pos_TTS, nPolyA)
+    rescue_domain = in_polyA_rescue_domain(
+        trec.chrom, trec.strand, pos_TTS, image_shift,
+        (refs_1exon_by_chr, refs_exons_by_chr))
+    polyA_fields = {"perc_A_downstream_image": percA_image,
+                    "image_shift_TTS": image_shift,
+                    "polyA_signal_border": signal_border,
+                    "polyA_rescue_domain": rescue_domain}
 
     # Generation of the isoform hit object
     isoform_hit = myQueryTranscripts(isoform = trec.id, chrom = trec.chrom, 
                                      start = trec.txStart, end = trec.txEnd,
                                      strand = trec.strand, length = trec.length, exons = trec.exonCount,
                                      perc_A_downstream_TTS = percA,
-                                     seq_A_downstream_TTS = seq_downTTS)
+                                     seq_A_downstream_TTS = seq_downTTS,
+                                     **polyA_fields)
 
 
     ##***************************************##
@@ -81,7 +95,8 @@ def transcriptsKnownSpliceSites(isoform_hits_name, refs_1exon_by_chr, refs_exons
                                             strand = trec.strand, length = trec.length, 
                                             exons = trec.exonCount, subcategory= "no_subcategory",
                                             perc_A_downstream_TTS = percA,
-                                            seq_A_downstream_TTS = seq_downTTS)
+                                            seq_A_downstream_TTS = seq_downTTS,
+                                            **polyA_fields)
 
             for ref in references: # Iterate over the matching transcripts for that gene
                 exon_overlap = calc_exon_overlap(trec.exons, ref.exons)

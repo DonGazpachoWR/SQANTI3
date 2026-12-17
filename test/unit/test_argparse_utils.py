@@ -11,6 +11,7 @@ sys.path.insert(0, main_path)
 
 from src.argparse_utils import valid_unique_ids, valid_fasta, contains_gene_name, valid_gtf, filter_args_validation, \
     index_sr_bams
+from src.config import default_json, image_json
 
 @pytest.fixture
 def tester_logger():
@@ -126,7 +127,7 @@ def test_filter_args_validation_uses_converted_gtf(tmp_path):
     out_dir = tmp_path / "out"
     args = Namespace(sqanti_class=str(classification), filter_isoforms=None, filter_gtf=str(gff),
                      filter_sam=None, filter_faa=None, dir=str(out_dir), subcommand="rules",
-                     json_filter=str(json_filter))
+                     json_filter=str(json_filter), intrapriming_image=False)
     with mock.patch("src.argparse_utils.run_command", side_effect=fake_gffread()):
         filter_args_validation(args)
     assert args.filter_gtf == str(out_dir / "isoforms.converted.gtf")
@@ -158,3 +159,38 @@ def test_index_sr_bams_missing_bam_in_fofn(tmp_path, tester_logger, caplog):
     with pytest.raises(SystemExit):
         index_sr_bams(str(fofn), str(tmp_path / "bam_index"), 1, tester_logger)
     assert "missing.bam not found" in caplog.text
+
+
+def filter_namespace(tmp_path, header, json_filter, intrapriming_image=True):
+    """Arguments of a rules filter run on a classification with the given header."""
+    classification = tmp_path / "classification.txt"
+    classification.write_text("\t".join(header) + "\n")
+    return Namespace(sqanti_class=str(classification), filter_isoforms=None, filter_gtf=None,
+                     filter_sam=None, filter_faa=None, dir=str(tmp_path / "out"), subcommand="rules",
+                     json_filter=json_filter, intrapriming_image=intrapriming_image)
+
+IMAGE_HEADER = ["isoform", "perc_A_downstream_TTS", "perc_A_downstream_image", "image_shift_TTS",
+                "polyA_signal_border", "polyA_rescue_domain"]
+
+def test_intrapriming_image_swaps_default_rules(tmp_path):
+    args = filter_namespace(tmp_path, IMAGE_HEADER, default_json)
+    filter_args_validation(args)
+    assert args.json_filter == image_json
+
+def test_intrapriming_image_keeps_custom_rules(tmp_path):
+    json_filter = tmp_path / "filter.json"
+    json_filter.write_text("{}")
+    args = filter_namespace(tmp_path, IMAGE_HEADER, str(json_filter))
+    filter_args_validation(args)
+    assert args.json_filter == str(json_filter)
+
+def test_intrapriming_image_needs_image_columns(tmp_path):
+    args = filter_namespace(tmp_path, ["isoform", "perc_A_downstream_TTS"], default_json)
+    with pytest.raises(SystemExit):
+        filter_args_validation(args)
+
+def test_default_rules_without_intrapriming_image(tmp_path):
+    args = filter_namespace(tmp_path, ["isoform", "perc_A_downstream_TTS"], default_json,
+                            intrapriming_image=False)
+    filter_args_validation(args)
+    assert args.json_filter == default_json

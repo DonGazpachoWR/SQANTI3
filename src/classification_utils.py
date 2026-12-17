@@ -106,6 +106,58 @@ def get_diff_tss_tts(trec, ref):
     return diff_tss, diff_tts, diff_tss_genomic, diff_tts_genomic
 
 
+# Largest distance from the image of an end to an annotated 3' end of the
+# same strand for the polyA signal to rescue it outside a 3' UTR (nt)
+RESCUE_END_GAP = 300
+
+
+def in_polyA_rescue_domain(chrom: str, strand: str, pos_TTS: int,
+                           image_shift: int, ref_trees: tuple) -> str:
+    """Whether the polyA signal may rescue the end of a transcript.
+
+    The hexamer read from the 3' border of the adenine stretch separates
+    genuine ends from internal priming in the 3' UTR and near annotated
+    3' ends, but elsewhere (coding sequence and introns far from an end,
+    intergenic regions) most ends it would rescue are still artifacts.
+    The image of the end is in the domain when it lies in the 3' UTR of
+    a coding reference transcript of its strand, or within
+    RESCUE_END_GAP bases of the 3' end of any reference transcript of
+    its strand.
+
+    Args:
+        chrom: Chromosome of the transcript.
+        strand: "+" or "-".
+        pos_TTS: 0-based exon end on "+", 0-based exon start on "-".
+        image_shift: Shift from the end to its image along the
+            transcript, from find_polyA_image.
+        ref_trees: Interval trees of the reference transcripts by
+            chromosome (mono-exonic and multi-exonic).
+
+    Returns:
+        "TRUE" or "FALSE".
+    """
+    # 0-based genomic position of the last transcribed base of the image
+    end = pos_TTS + image_shift - 1 if strand == "+" else pos_TTS - image_shift
+    in_domain = False
+    for trees in ref_trees:
+        if chrom in trees:
+            for ref in trees[chrom].find(end - RESCUE_END_GAP,
+                                         end + RESCUE_END_GAP + 1):
+                if ref.strand == strand:
+                    ref_end = ref.txEnd - 1 if strand == "+" else ref.txStart
+                    utr3 = ref.cdsStart < ref.cdsEnd and (
+                        end >= ref.cdsEnd if strand == "+"
+                        else end < ref.cdsStart)
+                    in_exon = any(exon.start <= end < exon.end
+                                  for exon in ref.exons)
+                    in_domain = (in_domain
+                                 or abs(end - ref_end) <= RESCUE_END_GAP
+                                 or (utr3 and in_exon))
+    result = "TRUE" if in_domain else "FALSE"
+
+    return result
+
+
 def get_gene_diff_tss_tts(isoform_hit,trec,start_ends_by_gene):
     """
     Calculate the nearest transcription start site (TSS) and transcription termination site (TTS) 

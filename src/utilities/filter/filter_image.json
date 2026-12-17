@@ -1,0 +1,35 @@
+{
+    "full-splice_match": [
+        {
+            "perc_A_downstream_image":[0,59]
+        },
+        {
+            "polyA_signal_border":"TRUE",
+            "polyA_rescue_domain":"TRUE"
+        }
+    ],
+    "rest": [
+        {
+            "perc_A_downstream_image":[0,59],
+            "all_canonical":"canonical",
+            "RTS_stage":"FALSE"
+        },
+        {
+            "polyA_signal_border":"TRUE",
+            "polyA_rescue_domain":"TRUE",
+            "all_canonical":"canonical",
+            "RTS_stage":"FALSE"
+        },
+        {
+            "perc_A_downstream_image":[0,59],
+            "RTS_stage":"FALSE",
+            "min_cov":3
+        },
+        {
+            "polyA_signal_border":"TRUE",
+            "polyA_rescue_domain":"TRUE",
+            "RTS_stage":"FALSE",
+            "min_cov":3
+        }
+    ]
+}

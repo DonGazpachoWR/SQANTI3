@@ -5,6 +5,8 @@ __version__ = '6.1'  # Python 3.7
 __reads_version__ = '1.1.0'  # SQANTI-Reads version
 utilitiesPath = os.path.join(os.path.dirname(os.path.realpath(__file__)), "utilities")
 default_json = os.path.abspath(utilitiesPath + "/filter/filter_default.json")
+# Rules that read the A content from the image of the end (--intrapriming_image)
+image_json = os.path.abspath(utilitiesPath + "/filter/filter_image.json")
 
 
 FIELDS_JUNC = ['isoform', 'chrom', 'strand', 'junction_number', 'genomic_start_coord',
@@ -25,6 +27,8 @@ FIELDS_CLASS = ['isoform', 'chrom', 'start','end' ,'strand', 'length',  'exons',
                 'FSM_class',   'coding', 'ORF_length', 'CDS_length', 'CDS_start',
                 'CDS_end', 'CDS_genomic_start', 'CDS_genomic_end', 'predicted_NMD',
                 'perc_A_downstream_TTS', 'seq_A_downstream_TTS',
+                'perc_A_downstream_image', 'image_shift_TTS',
+                'polyA_signal_border', 'polyA_rescue_domain',
                 'dist_to_CAGE_peak', 'within_CAGE_peak',
                 'dist_to_polyA_site', 'within_polyA_site',
                 'polyA_motif', 'polyA_dist', 'polyA_motif_found', 'ORF_seq', 'ratio_TSS']

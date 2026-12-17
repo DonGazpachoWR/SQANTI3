@@ -4,7 +4,8 @@ from collections.abc import Iterable
 main_path=os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 sys.path.insert(0, main_path)
 # Assuming the functions are in a file named 'utils.py'
-from src.utils import find_closest_in_list, get_files_from_dir, mergeDict, flatten, pstdev, find_polyA_motif
+from src.utils import find_closest_in_list, get_files_from_dir, mergeDict, flatten, pstdev, find_polyA_motif, \
+    find_polyA_image
 
 # Tests for mergeDict function
 def test_merge_non_overlapping_dicts():
@@ -167,3 +168,45 @@ def test_find_closest_in_list(lst, pos, expected):
 def test_empty_list():
     with pytest.raises(IndexError):
         find_closest_in_list([], 5)
+
+
+## find_polyA_image ##
+
+# A strong signal, a spacer with no adenine and a 15 nt adenine stretch at
+# positions 326-340, between flanks with no adenine
+POLYA_FLANK = "CG" * 150
+POLYA_CHROM = POLYA_FLANK + "AATAAA" + "CCGGC" * 4 + "A" * 15 + POLYA_FLANK
+COMPLEMENT = str.maketrans("ACGT", "TGCA")
+
+def reverse_complement(sequence):
+    return sequence.translate(COMPLEMENT)[::-1]
+
+@pytest.mark.parametrize("last_base, shift", [
+    (325, 0),    # trimmed tail: the end is already the 5' border (Iso-Seq)
+    (340, -15),  # end extended over the genomic adenines (untrimmed ONT)
+    (343, -18),  # end a few bases past the 3' border (soft clipping)
+])
+def test_find_polyA_image_plus(last_base, shift):
+    assert find_polyA_image(POLYA_CHROM, "+", last_base + 1, 20) == (shift, 75.0, "TRUE")
+
+@pytest.mark.parametrize("last_base, shift", [(325, 0), (340, -15), (343, -18)])
+def test_find_polyA_image_minus(last_base, shift):
+    chrom = reverse_complement(POLYA_CHROM)
+    pos_TTS = len(chrom) - 1 - last_base
+    assert find_polyA_image(chrom, "-", pos_TTS, 20) == (shift, 75.0, "TRUE")
+
+def test_find_polyA_image_signal_out_of_window():
+    chrom = POLYA_FLANK + "AATAAA" + "CCGGC" * 10 + "A" * 15 + POLYA_FLANK
+    assert find_polyA_image(chrom, "+", 371, 20) == (-15, 75.0, "FALSE")
+
+def test_find_polyA_image_open_stretch():
+    """An end inside a stretch longer than the reach keeps its place."""
+    chrom = POLYA_FLANK + "A" * 150 + POLYA_FLANK
+    assert find_polyA_image(chrom, "+", 360, 20) == (0, 100.0, "FALSE")
+
+def test_find_polyA_image_no_stretch():
+    assert find_polyA_image(POLYA_FLANK * 2, "+", 300, 20) == (0, 0.0, "FALSE")
+
+def test_find_polyA_image_chromosome_edge():
+    chrom = "CG" * 10 + "A" * 12 + "CG" * 10
+    assert find_polyA_image(chrom, "+", 32, 20) == (-12, 60.0, "FALSE")

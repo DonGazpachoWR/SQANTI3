@@ -23,6 +23,11 @@ def filter_argparse():
     # Filtering options
     cf = common.add_argument_group("Filtering options")
     cf.add_argument("-e","--filter_mono_exonic", action="store_true", help='All mono-exonic transcripts are automatically filtered')
+    cf.add_argument("--intrapriming_image", action="store_true",
+                    help="Read the A content of the intra-priming filter from the image of the end (perc_A_downstream_image), "
+                         "so that it does not depend on where each platform leaves the end inside the adenine stretch, "
+                         "and rescue the ends near an annotated 3' end that carry a strong polyA signal at the 3' border of the stretch. "
+                         "In the rules filter it replaces the default rules by filter_image.json.")
     # Performance options
     cp = common.add_argument_group("Extra options")
     cp.add_argument("-v", "--version", help="Display program version number.", action='version', version='SQANTI3 '+str(__version__))

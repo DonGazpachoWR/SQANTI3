@@ -522,6 +522,24 @@ intra-priming artifacts. By default, transcripts containing more than 60% A's at
 3' end will be flagged.
 
 
+### Intra-priming read from the image of the end
+By default, the A content is read from the TTS as reported (`perc_A_downstream_TTS`).
+Where that TTS lies inside a genomic adenine stretch depends on the platform: Iso-Seq
+trims the poly(A) tail down to the 5' border of the stretch, while aligners extend
+untrimmed ONT reads over the genomic adenines up to its 3' border, where the downstream
+window no longer sees them. With `--intrapriming_image`, both filters read the A content
+from the image of the end instead (`perc_A_downstream_image`), which is the same for every
+platform, so possible intra-priming artifacts no longer escape the filter because of where
+the read ends. Since many genuine ends are also followed by genomic adenines, an end is
+rescued when it carries a strong polyA signal (AATAAA or ATTAAA) in the 45 bp that end at the
+3' border of the stretch (`polyA_signal_border`) and lies in the 3' UTR of a coding
+reference transcript or within 300 bp of an annotated 3' end (`polyA_rescue_domain`).
+Elsewhere most ends with a signal are still artifacts, so the signal does not rescue them.
+In the ML filter the option changes the intra-priming flag; in the rules filter it replaces
+the default rules by `utilities/filter/filter_image.json`, which writes the same rule
+explicitly (a custom JSON is applied as it is). These columns are never used to train the
+random forest. The classification must come from a SQANTI3 QC version that writes them.
+
 <a name="retain"></a>
 
 ### Forcing the removal/retention of specific isoform groups

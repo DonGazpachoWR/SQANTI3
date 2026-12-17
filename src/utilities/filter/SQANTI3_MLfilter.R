@@ -51,6 +51,11 @@ option_list <- list(
   optparse::make_option(c("-i", "--intrapriming"), type = "integer", default = 60,
               help="Default: 60.  thereshold (i.e. number of A's downstream 
               the TTS) to flag an isoform as an intra-priming artifact."),
+  optparse::make_option(c("-a", "--intrapriming_image"), type = "logical", default = FALSE,
+              help="Default: FALSE. When TRUE, the A content is read from the 
+              image of the end (perc_A_downstream_image) and a strong polyA 
+              signal at the 3' border of the adenine stretch rescues the ends 
+              of the rescue domain (polyA_signal_border, polyA_rescue_domain)."),
   optparse::make_option(c("-f", "--force_fsm_in"), type = "logical", default = FALSE,
               help="Default: FALSE. When TRUE, forces retaining FMS transcripts 
               regardless of ML filter, FSM are threfore not filtered."),
@@ -300,8 +305,12 @@ if(is.null(opt$TP) == TRUE && is.null(opt$TN) == TRUE ){
 ###### Machine Learning #####
 #############################
  
-# Create new classification table for ML data preparation
-d1 <- d
+# Create new classification table for ML data preparation. The columns
+# of the image of the end only serve the intra-priming filter, so they
+# are kept out of the random forest and its feature selection.
+image_columns <- c("perc_A_downstream_image", "image_shift_TTS",
+                   "polyA_signal_border", "polyA_rescue_domain")
+d1 <- d[, !(colnames(d) %in% image_columns), drop = FALSE]
 
 if (run_ML) {
   cat("\n-------------------------------------------------")
@@ -719,7 +728,18 @@ if (run_ML) {
 cat("\n-------------------------------------------------")
 cat("\nApplying intra-priming filter to our dataset...")
 # apply to all not FSM transcripts and to all mono-exons from all categories
-d1[,"intra_priming"] <- d1$perc_A_downstream_TTS > as.numeric(opt$intrapriming) &
+if (opt$intrapriming_image) {
+  # The A content of the image, unless a strong signal at the 3' border
+  # of the stretch rescues an end of the rescue domain
+  image <- d[rownames(d1), ]
+  rescued <- as.character(image$polyA_signal_border) == "TRUE" &
+    as.character(image$polyA_rescue_domain) == "TRUE"
+  a_rich <- image$perc_A_downstream_image > as.numeric(opt$intrapriming) &
+    !rescued
+} else {
+  a_rich <- d1$perc_A_downstream_TTS > as.numeric(opt$intrapriming)
+}
+d1[,"intra_priming"] <- a_rich &
   # not FSM: always TRUE
   (d1$structural_category != "full-splice_match" |
      # FSM: only TRUE when mono-exon

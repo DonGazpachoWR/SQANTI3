@@ -2,6 +2,7 @@ import os, sys, json
 import gzip
 
 from src.commands import GFFREAD_PROG, run_command
+from src.config import default_json, image_json
 from src.helpers import find_isoform_id_collisions
 from src.module_logging import qc_logger, filter_logger, rescue_logger
 from src.parsers import read_counts_design, check_counts_design, count_file_samples
@@ -273,6 +274,21 @@ def filter_args_validation(args):
     if args.filter_gtf is not None:
         args.filter_gtf_input = args.filter_gtf # the parameters file records what the user gave, not the converted GTF
         args.filter_gtf = valid_gtf(args.filter_gtf, filter_logger, args.dir)
+    if args.intrapriming_image:
+        image_columns = ['perc_A_downstream_image', 'polyA_signal_border', 'polyA_rescue_domain']
+        with open(args.sqanti_class) as f:
+            header = f.readline().rstrip('\n').split('\t')
+        missing = [column for column in image_columns if column not in header]
+        if missing:
+            filter_logger.error(f"--intrapriming_image needs the columns {', '.join(missing)} in {args.sqanti_class}. "
+                                "Run SQANTI3 QC again with this version to add them. Abort!")
+            sys.exit(-1)
+        if args.subcommand == 'rules':
+            if args.json_filter == default_json:
+                args.json_filter = image_json
+            else:
+                filter_logger.warning("--intrapriming_image only replaces the default rules: the rules of "
+                                      f"{args.json_filter} are applied as they are.")
     if args.subcommand == 'rules':
         valid_file(args.json_filter, filter_logger)
     if args.subcommand == 'ml':

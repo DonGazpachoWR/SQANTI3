@@ -435,8 +435,39 @@ if (length(FL_multisample_indices)>0){
 ######### LENGTH PLOTS  ################
 ########################################
 
-p.length.all <- ggplot(data.class, aes(x=length)) +
-  geom_histogram(binwidth=100) +
+#' Count transcripts in 100 nt length bins, without the empty stretches.
+#'
+#' A line through every bin needs one point per 100 nt up to the longest
+#' transcript, for each sample: with a locus of 3 Mb in the annotation, 20
+#' samples made a report of 200 MB. Empty bins between two others with a
+#' count of 0 are left out, so the line drawn is the same.
+#'
+#' @param df `data.frame`. One row per transcript, with its `length`.
+#' @param groups `character`. Columns that split the counts.
+#' @return `data.frame`. The groups, `length` (center of the bin) and `count`.
+count_length_bins <- function(df, groups = character()) {
+  bin <- ceiling(df$length / 100 - 0.5) * 100
+  key <- if (length(groups) > 0) {
+    interaction(df[groups], drop = TRUE)
+  } else {
+    factor(rep("all", nrow(df)))
+  }
+  ends <- range(bin) + c(-100, 100)
+  parts <- lapply(split(seq_along(bin), key), function(rows) {
+    counts <- table(bin[rows])
+    used <- as.numeric(names(counts))
+    empty <- setdiff(c(ends, used - 100, used + 100), used)
+    part <- df[rep(rows[1], length(used) + length(empty)), groups, drop = FALSE]
+    part$length <- c(used, empty)
+    part$count <- c(as.vector(counts), rep(0, length(empty)))
+    return(part)
+  })
+  result <- do.call(rbind, parts)
+  return(result)
+}
+
+p.length.all <- ggplot(count_length_bins(data.class), aes(x=length, y=count)) +
+  geom_col(width=100) +
   labs(x="Transcript length", y="Count", title="All Transcript Lengths Distribution") +
   theme(legend.position="top") +
   scale_y_continuous(expand=expansion(mult = c(0,0.1))) +
@@ -451,34 +482,32 @@ if (length(FL_multisample_indices)>0) {  # has multiple samples
     df.length_by_sample <- rbind(df.length_by_sample, df_new);
   }
 
-  p.length.all.sample <- ggplot(df.length_by_sample, aes(x=length, color=sample)) +
-    geom_freqpoly(binwidth=100) +
+  p.length.all.sample <- ggplot(count_length_bins(df.length_by_sample, "sample"), aes(x=length, y=count, color=sample)) +
+    geom_line() +
     scale_color_manual(values = cat.palette, name="Structural Category") +
     labs(x="Transcript length", y="Count", title="Transcript Lengths by Sample") +
     theme(legend.position="bottom") +
     scale_y_continuous(expand=expansion(mult = c(0,0.1))) +
     mytheme
 
-  p.length.exon.sample <- ggplot(df.length_by_sample, aes(x=length, color=sample, lty=exonCat)) +
-    geom_freqpoly(binwidth=100) +
+  p.length.exon.sample <- ggplot(count_length_bins(df.length_by_sample, c("sample", "exonCat")), aes(x=length, y=count, color=sample, lty=exonCat)) +
+    geom_line() +
     labs(x="Transcript length", y="Count", title="Mono- vs Multi-Exons Transcript Lengths by Sample") +
     theme(legend.position="bottom") +
     scale_y_continuous(expand=expansion(mult = c(0,0.1))) +
     mytheme
 }
 
-p.length.cat <- ggplot(data.class, aes(x=length, color=structural_category)) +
-  geom_freqpoly(binwidth=100, linewidth=1) +
-  geom_freqpoly(binwidth=100, linewidth=1) +
+p.length.cat <- ggplot(count_length_bins(data.class, "structural_category"), aes(x=length, y=count, color=structural_category)) +
+  geom_line(linewidth=1) +
   scale_color_manual(values = cat.palette, name="Structural Category") +
   labs(x="Transcript length", y="Count", title="Transcript Lengths Distribution by Structural Category") +
   scale_y_continuous(expand=expansion(mult = c(0,0.1))) +
   mytheme+
   theme(legend.position="bottom", legend.title=element_blank())
 
-p.length.exon <- ggplot(data.class, aes(x=length, color=exonCat)) +
-  geom_freqpoly(binwidth=100, linewidth=1) +
-  geom_freqpoly(binwidth=100, linewidth=1) +
+p.length.exon <- ggplot(count_length_bins(data.class, "exonCat"), aes(x=length, y=count, color=exonCat)) +
+  geom_line(linewidth=1) +
   labs(x="Transcript length", y="Count", title="Mono- vs Multi- Exon Transcript Lengths Distribution") +
   scale_y_continuous(expand=expansion(mult = c(0,0.1))) +
   mytheme +
